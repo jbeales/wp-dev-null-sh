@@ -28,6 +28,11 @@ class API {
 	const SSHSIG_SCOPE = 'devnull-api';
 
 	/**
+	 * The SSHSIG namespace requests that carry images are signed under.
+	 */
+	const SSHSIG_IMAGES_SCOPE = 'devnull-api-images';
+
+	/**
 	 * Where dev-null.sh sends the browser after the key is approved. It only
 	 * allows its own app scheme or a loopback address, so nothing answers
 	 * there: the site owner copies the address into the settings page.
@@ -90,11 +95,24 @@ class API {
 	/**
 	 * Posts a commit (what dev-null.sh calls a post).
 	 *
-	 * @param string $body Text of the commit.
+	 * @param string  $body   Text of the commit. May be empty when it has images.
+	 * @param array[] $images Images to attach, as Images::for_post() returns them.
 	 * @return array|WP_Error
 	 */
-	public static function create_commit( $body ) {
-		return self::request( 'POST', '/commits', array( 'body' => $body ) );
+	public static function create_commit( $body, $images = array() ) {
+		if ( ! $images ) {
+			return self::request( 'POST', '/commits', array( 'body' => $body ) );
+		}
+
+		return self::request(
+			'POST',
+			'/commits',
+			array(
+				'body'               => $body,
+				'image_descriptions' => array_column( $images, 'description' ),
+			),
+			$images
+		);
 	}
 
 	/**
@@ -138,14 +156,21 @@ class API {
 	 *
 	 * The signed message is "<unix timestamp>\n<nonce>\n<METHOD>\n<path and query>\n<body>".
 	 *
+	 * A request with images is sent as multipart instead of JSON: the JSON
+	 * body goes in a "payload" file part and the images in "images[]". Its
+	 * signed message has one more line before the body, the comma-separated
+	 * SHA-256 of each image in the order attached, and it is signed under
+	 * its own namespace.
+	 *
 	 * @param string     $method HTTP method.
 	 * @param string     $path   Path below /api/v1, with any query string.
 	 * @param array|null $data   JSON body, if any.
+	 * @param array[]    $images Images to attach, each with `path`, `mime` and `name`.
 	 * @return array|WP_Error Decoded response. On failure the error code is the
 	 *                        API's own (like "device_not_approved") when it
 	 *                        gave one, and the error data holds the HTTP status.
 	 */
-	public static function request( $method, $path, $data = null ) {
+	public static function request( $method, $path, $data = null, $images = array() ) {
 		$secret = Keypair::secret_key();
 
 		if ( null === $secret ) {
@@ -156,17 +181,48 @@ class API {
 		$body      = null === $data ? '' : wp_json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 		$timestamp = (string) time();
 		$nonce     = bin2hex( random_bytes( 16 ) );
+		$signed    = array( $timestamp, $nonce, $method, $uri );
+		$scope     = self::SSHSIG_SCOPE;
 
 		$headers = array(
 			'Accept'              => 'application/json',
 			'X-Devnull-Timestamp' => $timestamp,
 			'X-Devnull-Nonce'     => $nonce,
-			'X-SSH-Signature'     => Keypair::sign( implode( "\n", array( $timestamp, $nonce, $method, $uri, $body ) ), self::SSHSIG_SCOPE, $secret ),
 		);
 
-		if ( null !== $data ) {
-			$headers['Content-Type'] = 'application/json';
+		if ( $images ) {
+			$boundary = 'wp-dev-null-sh-' . bin2hex( random_bytes( 16 ) );
+			$hashes   = array();
+			$parts    = self::multipart_part( $boundary, 'payload', 'payload.json', 'application/json', $body );
+
+			foreach ( $images as $image ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local file.
+				$contents = file_get_contents( $image['path'] );
+
+				if ( false === $contents ) {
+					return new WP_Error( 'unreadable_image', __( 'An image could not be read from disk.', 'wp-dev-null-sh' ), array( 'status' => 422 ) );
+				}
+
+				$hashes[] = hash( 'sha256', $contents );
+				$parts   .= self::multipart_part( $boundary, 'images[]', $image['name'], $image['mime'], $contents );
+				unset( $contents );
+			}
+
+			$signed[] = implode( ',', $hashes );
+			$signed[] = $body;
+			$scope    = self::SSHSIG_IMAGES_SCOPE;
+			$body     = $parts . '--' . $boundary . "--\r\n";
+
+			$headers['Content-Type'] = 'multipart/form-data; boundary=' . $boundary;
+		} else {
+			$signed[] = $body;
+
+			if ( null !== $data ) {
+				$headers['Content-Type'] = 'application/json';
+			}
 		}
+
+		$headers['X-SSH-Signature'] = Keypair::sign( implode( "\n", $signed ), $scope, $secret );
 
 		$response = wp_remote_request(
 			self::BASE_URL . $uri,
@@ -174,7 +230,7 @@ class API {
 				'method'  => $method,
 				'headers' => $headers,
 				'body'    => '' === $body ? null : $body,
-				'timeout' => 20,
+				'timeout' => $images ? 60 : 20,
 			)
 		);
 
@@ -204,5 +260,24 @@ class API {
 		}
 
 		return new WP_Error( $code, $message, array( 'status' => $status ) );
+	}
+
+	/**
+	 * One file part of a multipart/form-data body.
+	 *
+	 * @param string $boundary Boundary of the body.
+	 * @param string $field    Field name.
+	 * @param string $filename File name.
+	 * @param string $mime     Content type.
+	 * @param string $contents File contents.
+	 * @return string
+	 */
+	private static function multipart_part( $boundary, $field, $filename, $mime, $contents ) {
+		$filename = str_replace( array( '"', "\r", "\n", '\\' ), '_', $filename );
+
+		return '--' . $boundary . "\r\n"
+			. 'Content-Disposition: form-data; name="' . $field . '"; filename="' . $filename . '"' . "\r\n"
+			. 'Content-Type: ' . $mime . "\r\n\r\n"
+			. $contents . "\r\n";
 	}
 }

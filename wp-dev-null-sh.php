@@ -24,6 +24,7 @@ define( 'WP_DEV_NULL_SH_URL', plugin_dir_url( __FILE__ ) );
 
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-keypair.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-api.php';
+require_once WP_DEV_NULL_SH_DIR . 'includes/class-images.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-composer.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-syndicator.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-settings.php';

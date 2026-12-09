@@ -119,7 +119,14 @@ class Syndicator {
 			update_post_meta( $post->ID, self::META_LOCK, time() );
 		}
 
-		$result = API::create_commit( Composer::compose( $post ) );
+		$text   = Composer::compose( $post );
+		$images = Images::for_post( $post );
+		$result = API::create_commit( $text, $images );
+
+		// If dev-null.sh turns the images down, the text alone is better than nothing.
+		if ( $images && is_wp_error( $result ) && 422 === self::error_status( $result ) ) {
+			$result = API::create_commit( '' !== $text ? $text : (string) get_permalink( $post ) );
+		}
 
 		if ( ! is_wp_error( $result ) ) {
 			$commit = isset( $result['data'] ) && is_array( $result['data'] ) ? $result['data'] : array();

@@ -34,10 +34,19 @@ Under **Syndication** on the settings page, tick each post type you want sent to
 
 dev-null.sh accepts up to 4,000 characters per post, counting each link as at most 23. The plugin decides what to send the same way the [ATmosphere](https://wordpress.org/plugins/atmosphere/) plugin does for Bluesky, using that limit:
 
-- **Short-form posts** are sent as their body text alone. A post is short-form when it has no title, its post type doesn't support titles, or it has a post format such as aside or status, and its whole body fits within the limit.
+- **Short-form posts** are sent as their body text alone. A post is short-form when it has no title, its post type doesn't support titles, or it has a post format such as aside or status, and its whole body fits within the limit (or it has images, see below).
 - **All other posts** are sent as the title, an excerpt, and a link back to the post. The excerpt is the post's own if it has one, otherwise the first 30 words of the body. If the three together are too long, the title and excerpt are cut at a word boundary and end with `...`; the link is always kept.
 
-HTML is converted to plain text, with paragraphs kept apart. Images are not sent.
+HTML is converted to plain text, with paragraphs kept apart.
+
+### Images
+
+Up to three images are attached to the dev-null.sh post, which is the most it allows: the featured image first, then the images in the post's body in the order they appear. Each image's alt text is sent as its description.
+
+- Only JPEG, PNG and WebP images from the media library are sent, and only when the file is stored on your server. Images hosted elsewhere, or offloaded to cloud storage, are skipped.
+- An original larger than 5 MB or 6,000 pixels on a side is replaced by one of the smaller sizes WordPress generated for it.
+- An untitled post that is too long to fit but has images is still sent as its own text, cut to fit, with the images beside it.
+- If dev-null.sh rejects the images, the post is sent without them.
 
 ## Good to know
 
@@ -56,6 +65,7 @@ HTML is converted to plain text, with paragraphs kept apart. Images are not sent
 | `wp_dev_null_sh_should_syndicate` | Whether a given post is sent. Receives a boolean and the `WP_Post`. |
 | `wp_dev_null_sh_is_short_form` | Whether a post is sent as its body alone rather than as title, excerpt and link. Receives a boolean and the `WP_Post`. |
 | `wp_dev_null_sh_commit_text` | The final text sent to dev-null.sh. Receives the text and the `WP_Post`. |
+| `wp_dev_null_sh_image_ids` | The attachment IDs considered for a post's images, in order. Receives the IDs and the `WP_Post`. Return an empty array to send no images. |
 
 For example, to skip posts in a "Private notes" category:
 

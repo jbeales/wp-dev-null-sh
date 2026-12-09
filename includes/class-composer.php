@@ -17,6 +17,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * - A short-form post (no title, a post type without titles, or a post
  *   format such as aside or status) whose whole body fits is sent as it is.
+ *   One that doesn't fit is still sent as its body, truncated, when it has
+ *   images to show beside it.
  * - Everything else is sent as title + excerpt + permalink, with the title
  *   and excerpt truncated at a word boundary if the three don't fit.
  */
@@ -52,7 +54,8 @@ class Composer {
 			? self::truncate( self::plain_content( $post ), self::MAX_LENGTH )
 			: self::long_form_text( $post );
 
-		if ( '' === $text ) {
+		// A commit needs text unless it has images, which can stand alone.
+		if ( '' === $text && ! Images::for_post( $post ) ) {
 			$text = (string) get_permalink( $post );
 		}
 
@@ -73,7 +76,10 @@ class Composer {
 	 */
 	public static function is_short_form( WP_Post $post ) {
 		$titled = post_type_supports( $post->post_type, 'title' ) && '' !== trim( $post->post_title ) && ! get_post_format( $post );
-		$short  = ! $titled && mb_strlen( self::plain_content( $post ) ) <= self::MAX_LENGTH;
+
+		// As in ATmosphere, an untitled post too long to fit is sent as title + excerpt + permalink instead,
+		// unless it has images, which are kept with its own (truncated) text.
+		$short = ! $titled && ( mb_strlen( self::plain_content( $post ) ) <= self::MAX_LENGTH || Images::for_post( $post ) );
 
 		/**
 		 * Filters whether a post is sent as its own body (short-form) rather
