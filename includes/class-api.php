@@ -98,6 +98,16 @@ class API {
 	}
 
 	/**
+	 * Deletes a commit this account made.
+	 *
+	 * @param string $commit_id The commit's ID.
+	 * @return array|WP_Error
+	 */
+	public static function delete_commit( $commit_id ) {
+		return self::request( 'DELETE', '/commits/' . rawurlencode( $commit_id ) );
+	}
+
+	/**
 	 * Revokes this site's key on dev-null.sh, best effort.
 	 */
 	public static function revoke_device() {

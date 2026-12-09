@@ -321,7 +321,7 @@ class Settings {
 							sprintf(
 								/* translators: 1: post title, 2: date and time, 3: error message. */
 								__( 'Most recent failure: “%1$s” on %2$s — %3$s', 'wp-dev-null-sh' ),
-								get_the_title( (int) $last_error['post_id'] ),
+								get_post( (int) $last_error['post_id'] ) ? get_the_title( (int) $last_error['post_id'] ) : __( '(deleted post)', 'wp-dev-null-sh' ),
 								wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last_error['time'] ),
 								$last_error['message']
 							)
@@ -388,7 +388,7 @@ class Settings {
 									<br>
 								<?php endforeach; ?>
 								<p class="description">
-									<?php esc_html_e( 'New posts of these types are sent to dev-null.sh when they are first published. Later edits are not sent, because dev-null.sh posts can’t be edited.', 'wp-dev-null-sh' ); ?>
+									<?php esc_html_e( 'New posts of these types are sent to dev-null.sh when they are first published. Later edits are not sent, because dev-null.sh posts can’t be edited. Moving a post to the Trash deletes it from dev-null.sh.', 'wp-dev-null-sh' ); ?>
 								</p>
 							</fieldset>
 						</td>

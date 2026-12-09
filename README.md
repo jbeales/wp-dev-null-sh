@@ -43,10 +43,10 @@ HTML is converted to plain text, with paragraphs kept apart. Images are not sent
 
 - **Your first dev-null.sh post has to come from the website.** dev-null.sh asks new accounts to read its rules before their first post, and refuses posts from apps until then.
 - **Posts are sent once, when first published.** dev-null.sh posts can't be edited, so later changes in WordPress are not sent. Posts published before you connected are not sent either.
-- **Deleting a post in WordPress does not delete it on dev-null.sh.**
+- **Trashing a post deletes it from dev-null.sh.** So does deleting it permanently. If you restore the post from the Trash and publish it again, it is sent as a new dev-null.sh post. Switching a published post back to draft leaves it on dev-null.sh.
 - **Posts may be held for review** by dev-null.sh before others can see them.
 - **Password-protected posts are never sent.**
-- **Sending happens in the background** using WP-Cron, so publishing is never slowed down. If dev-null.sh can't be reached, the plugin tries twice more, 5 and 30 minutes later. The most recent failure is shown on the settings page.
+- **Sending happens in the background** using WP-Cron, so publishing is never slowed down. The same goes for deletions. If dev-null.sh can't be reached, the plugin tries twice more, 5 and 30 minutes later. The most recent failure is shown on the settings page.
 - **The site's key is stored encrypted** using your WordPress security salts. If you change the salts, connect again.
 
 ## Filters
