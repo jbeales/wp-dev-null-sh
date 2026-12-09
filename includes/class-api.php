@@ -1,0 +1,198 @@
+<?php
+/**
+ * Client for the dev-null.sh v1 API.
+ *
+ * @package WP_Dev_Null_SH
+ */
+
+namespace WP_Dev_Null_SH;
+
+use WP_Error;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Signs and sends requests to dev-null.sh.
+ *
+ * @see https://egpl.dev/dev-null-tui/openapi/#v1
+ */
+class API {
+
+	const BASE_URL = 'https://dev-null.sh';
+
+	const API_PATH = '/api/v1';
+
+	/**
+	 * The SSHSIG namespace API requests are signed under.
+	 */
+	const SSHSIG_SCOPE = 'devnull-api';
+
+	/**
+	 * Where dev-null.sh sends the browser after the key is approved. It only
+	 * allows its own app scheme or a loopback address, so nothing answers
+	 * there: the site owner copies the address into the settings page.
+	 */
+	const REDIRECT_URI = 'http://127.0.0.1:47591/wp-dev-null-sh';
+
+	/**
+	 * The page on dev-null.sh where the account owner approves this site's key.
+	 *
+	 * @param string $secret         Secret key.
+	 * @param string $code_challenge PKCE challenge.
+	 * @param string $state          Opaque value echoed back in the redirect.
+	 * @return string
+	 */
+	public static function authorize_url( $secret, $code_challenge, $state ) {
+		$site_name   = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$device_name = '' !== trim( $site_name ) ? $site_name : (string) wp_parse_url( home_url(), PHP_URL_HOST );
+
+		$query = array(
+			'fingerprint'           => Keypair::fingerprint( $secret ),
+			'device_name'           => mb_substr( $device_name, 0, 100 ),
+			'app_name'              => 'WP dev-null.sh',
+			'app_id'                => 'wordpress:wp-dev-null-sh',
+			'code_challenge'        => $code_challenge,
+			'code_challenge_method' => 'S256',
+			'state'                 => $state,
+			'redirect_uri'          => self::REDIRECT_URI,
+		);
+
+		return self::BASE_URL . '/mobile/authorize?' . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
+	}
+
+	/**
+	 * Redeems the code dev-null.sh handed out, which approves this site's key.
+	 *
+	 * @param string $code          One-time code from the redirect.
+	 * @param string $code_verifier PKCE verifier the challenge was made from.
+	 * @return array|WP_Error The account the key now signs in as.
+	 */
+	public static function create_device( $code, $code_verifier ) {
+		return self::request(
+			'POST',
+			'/devices',
+			array(
+				'code'          => $code,
+				'code_verifier' => $code_verifier,
+			)
+		);
+	}
+
+	/**
+	 * The account this site's key signs in as.
+	 *
+	 * @return array|WP_Error
+	 */
+	public static function me() {
+		return self::request( 'GET', '/me' );
+	}
+
+	/**
+	 * Posts a commit (what dev-null.sh calls a post).
+	 *
+	 * @param string $body Text of the commit.
+	 * @return array|WP_Error
+	 */
+	public static function create_commit( $body ) {
+		return self::request( 'POST', '/commits', array( 'body' => $body ) );
+	}
+
+	/**
+	 * Revokes this site's key on dev-null.sh, best effort.
+	 */
+	public static function revoke_device() {
+		$secret = Keypair::secret_key();
+
+		if ( null === $secret ) {
+			return;
+		}
+
+		$devices = self::request( 'GET', '/me/devices' );
+
+		if ( is_wp_error( $devices ) || ! isset( $devices['data'] ) || ! is_array( $devices['data'] ) ) {
+			return;
+		}
+
+		$fingerprint = Keypair::fingerprint( $secret );
+
+		foreach ( $devices['data'] as $device ) {
+			if ( isset( $device['id'], $device['fingerprint'] ) && $device['fingerprint'] === $fingerprint ) {
+				self::request( 'DELETE', '/me/devices/' . rawurlencode( $device['id'] ) );
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Sends a signed request.
+	 *
+	 * The signed message is "<unix timestamp>\n<nonce>\n<METHOD>\n<path and query>\n<body>".
+	 *
+	 * @param string     $method HTTP method.
+	 * @param string     $path   Path below /api/v1, with any query string.
+	 * @param array|null $data   JSON body, if any.
+	 * @return array|WP_Error Decoded response. On failure the error code is the
+	 *                        API's own (like "device_not_approved") when it
+	 *                        gave one, and the error data holds the HTTP status.
+	 */
+	public static function request( $method, $path, $data = null ) {
+		$secret = Keypair::secret_key();
+
+		if ( null === $secret ) {
+			return new WP_Error( 'not_connected', __( 'This site is not connected to dev-null.sh.', 'wp-dev-null-sh' ) );
+		}
+
+		$uri       = self::API_PATH . $path;
+		$body      = null === $data ? '' : wp_json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		$timestamp = (string) time();
+		$nonce     = bin2hex( random_bytes( 16 ) );
+
+		$headers = array(
+			'Accept'              => 'application/json',
+			'X-Devnull-Timestamp' => $timestamp,
+			'X-Devnull-Nonce'     => $nonce,
+			'X-SSH-Signature'     => Keypair::sign( implode( "\n", array( $timestamp, $nonce, $method, $uri, $body ) ), self::SSHSIG_SCOPE, $secret ),
+		);
+
+		if ( null !== $data ) {
+			$headers['Content-Type'] = 'application/json';
+		}
+
+		$response = wp_remote_request(
+			self::BASE_URL . $uri,
+			array(
+				'method'  => $method,
+				'headers' => $headers,
+				'body'    => '' === $body ? null : $body,
+				'timeout' => 20,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$status  = (int) wp_remote_retrieve_response_code( $response );
+		$decoded = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( $status >= 200 && $status < 300 ) {
+			return is_array( $decoded ) ? $decoded : array();
+		}
+
+		$code    = is_array( $decoded ) && ! empty( $decoded['code'] ) && is_string( $decoded['code'] ) ? $decoded['code'] : 'http_' . $status;
+		$message = is_array( $decoded ) && ! empty( $decoded['message'] ) && is_string( $decoded['message'] )
+			? $decoded['message']
+			/* translators: %d: HTTP status code. */
+			: sprintf( __( 'dev-null.sh answered with HTTP %d.', 'wp-dev-null-sh' ), $status );
+
+		if ( is_array( $decoded ) && ! empty( $decoded['errors'] ) && is_array( $decoded['errors'] ) ) {
+			$first = reset( $decoded['errors'] );
+
+			if ( is_array( $first ) && isset( $first[0] ) && is_string( $first[0] ) ) {
+				$message = $first[0];
+			}
+		}
+
+		return new WP_Error( $code, $message, array( 'status' => $status ) );
+	}
+}
