@@ -126,6 +126,39 @@ class API {
 	}
 
 	/**
+	 * A page of the account's notifications about replies, quotes and stars,
+	 * newest first.
+	 *
+	 * @param string $cursor Cursor from the page before, or empty for the first.
+	 * @return array|WP_Error
+	 */
+	public static function notifications( $cursor = '' ) {
+		return self::request( 'GET', '/notifications?' . self::notifications_query( $cursor ) );
+	}
+
+	/**
+	 * A page of the notifications that one notification stands for, when it
+	 * reports several events at once, like a handful of stars.
+	 *
+	 * @param string $notification_id The notification's ID.
+	 * @param string $cursor          Cursor from the page before, or empty for the first.
+	 * @return array|WP_Error
+	 */
+	public static function notification_group( $notification_id, $cursor = '' ) {
+		return self::request( 'GET', '/notifications/' . rawurlencode( $notification_id ) . '/group?' . self::notifications_query( $cursor ) );
+	}
+
+	/**
+	 * Query string for the notification endpoints.
+	 *
+	 * @param string $cursor Cursor, or empty.
+	 * @return string
+	 */
+	private static function notifications_query( $cursor ) {
+		return ( '' !== $cursor ? 'cursor=' . rawurlencode( $cursor ) . '&' : '' ) . 'type=' . rawurlencode( 'replies,quotes,stars' );
+	}
+
+	/**
 	 * Revokes this site's key on dev-null.sh, best effort.
 	 */
 	public static function revoke_device() {

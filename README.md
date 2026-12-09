@@ -2,7 +2,7 @@
 
 A WordPress plugin that syndicates your posts to [dev-null.sh](https://dev-null.sh), the text-based social network for developers.
 
-When a post of a type you've chosen is published, the plugin posts it to your dev-null.sh account.
+When a post of a type you've chosen is published, the plugin posts it to your dev-null.sh account. Replies, quotes and stars it gets there are brought back and shown on the post.
 
 ## Requirements
 
@@ -48,6 +48,25 @@ Up to three images are attached to the dev-null.sh post, which is the most it al
 - An untitled post that is too long to fit but has images is still sent as its own text, cut to fit, with the images beside it.
 - If dev-null.sh rejects the images, the post is sent without them.
 
+## Replies, quotes and stars
+
+Once an hour the plugin reads your dev-null.sh notifications and copies the reactions to your syndicated posts back to your site. dev-null.sh has no way to push them, so they can take up to an hour to appear.
+
+- **Replies and quotes become comments** on the post, with the author's dev-null.sh name, avatar and a link to their profile. A reply to an imported comment is threaded under it.
+- **Stars are shown under the post** as a count linking to the dev-null.sh post, followed by the avatars of the people who starred it. They are stored as comments of the type `like` and are left out of the comment list and the comment count.
+- **Replies and quotes follow your Discussion settings**, like comments left on your site, so they may be held for your approval. Stars are approved as they arrive.
+- **Replies still held for review by dev-null.sh are not imported** until it approves them.
+- **Marking an imported comment as spam or moving it to the Trash keeps it away.** Deleting it permanently may not: it is imported again for as long as it is among your 20 most recent notifications.
+
+To turn this off, untick **Replies and stars** on the settings page. Comments already imported stay.
+
+Only reactions you are notified about are found:
+
+- A reply to someone else's reply in the thread is not imported.
+- Removing a star on dev-null.sh does not remove it from your site.
+- A reply deleted on dev-null.sh is only removed from your site if its notification is read again after the deletion.
+- Reactions from before you turned this on are imported only as far back as your 100 most recent notifications.
+
 ## Good to know
 
 - **Your first dev-null.sh post has to come from the website.** dev-null.sh asks new accounts to read its rules before their first post, and refuses posts from apps until then.
@@ -66,6 +85,7 @@ Up to three images are attached to the dev-null.sh post, which is the most it al
 | `wp_dev_null_sh_is_short_form` | Whether a post is sent as its body alone rather than as title, excerpt and link. Receives a boolean and the `WP_Post`. |
 | `wp_dev_null_sh_commit_text` | The final text sent to dev-null.sh. Receives the text and the `WP_Post`. |
 | `wp_dev_null_sh_image_ids` | The attachment IDs considered for a post's images, in order. Receives the IDs and the `WP_Post`. Return an empty array to send no images. |
+| `wp_dev_null_sh_show_stars` | Whether a post's stars are shown under its content. Receives a boolean and the `WP_Post`. Return `false` to place them yourself. |
 
 For example, to skip posts in a "Private notes" category:
 
@@ -79,9 +99,13 @@ add_filter( 'wp_dev_null_sh_should_syndicate', function ( $should, $post ) {
 
 After a post is sent, the plugin stores the dev-null.sh post ID in `_wp_dev_null_sh_commit_id` and its address in `_wp_dev_null_sh_url`. If sending failed, the reason is in `_wp_dev_null_sh_error`.
 
+## Comment meta
+
+Each imported comment has `protocol` set to `dev-null-sh`, the dev-null.sh ID it came from in `source_id`, its address there in `source_url` (empty for stars), and the author's avatar address in `_wp_dev_null_sh_avatar`.
+
 ## Uninstalling
 
-Deleting the plugin from the Plugins screen removes its settings, the site's key, and the post meta above. Click **Disconnect** first so the key is also revoked on dev-null.sh.
+Deleting the plugin from the Plugins screen removes its settings, the site's key, and the post meta above. Imported comments are kept. Click **Disconnect** first so the key is also revoked on dev-null.sh.
 
 ## License
 

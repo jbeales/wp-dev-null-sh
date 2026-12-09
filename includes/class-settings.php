@@ -10,8 +10,8 @@ namespace WP_Dev_Null_SH;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Connects the site to a dev-null.sh account and picks the post types to
- * syndicate.
+ * Connects the site to a dev-null.sh account, picks the post types to
+ * syndicate, and turns the import of replies and stars on or off.
  */
 class Settings {
 
@@ -80,6 +80,18 @@ class Settings {
 				'type'              => 'array',
 				'default'           => array( 'post' ),
 				'sanitize_callback' => array( __CLASS__, 'sanitize_post_types' ),
+			)
+		);
+
+		register_setting(
+			self::OPTION_GROUP,
+			Reactions::ENABLED_OPTION,
+			array(
+				'type'              => 'integer',
+				'default'           => 1,
+				'sanitize_callback' => static function ( $value ) {
+					return $value ? 1 : 0;
+				},
 			)
 		);
 	}
@@ -244,6 +256,7 @@ class Settings {
 
 		API::revoke_device();
 		Keypair::delete();
+		Reactions::reset();
 		delete_option( self::ACCOUNT_OPTION );
 		delete_transient( self::PENDING_TRANSIENT );
 
@@ -285,6 +298,7 @@ class Settings {
 		$connected  = $account && null !== Keypair::secret_key();
 		$selected   = self::post_types();
 		$last_error = get_option( Syndicator::LAST_ERROR_OPTION );
+		$last_sync  = get_option( Reactions::STATUS_OPTION );
 
 		if ( is_array( $notice ) ) {
 			delete_transient( $notice_key );
@@ -391,6 +405,33 @@ class Settings {
 									<?php esc_html_e( 'New posts of these types are sent to dev-null.sh when they are first published. Later edits are not sent, because dev-null.sh posts can’t be edited. Moving a post to the Trash deletes it from dev-null.sh.', 'wp-dev-null-sh' ); ?>
 								</p>
 							</fieldset>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Replies and stars', 'wp-dev-null-sh' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( Reactions::ENABLED_OPTION ); ?>" value="1" <?php checked( Reactions::enabled() ); ?>>
+								<?php esc_html_e( 'Show replies, quotes and stars from dev-null.sh on the posts they are about', 'wp-dev-null-sh' ); ?>
+							</label>
+							<p class="description">
+								<?php esc_html_e( 'Checked once an hour. Replies and quotes become comments and follow your Discussion settings, so they may wait for your approval. Stars are shown under the post.', 'wp-dev-null-sh' ); ?>
+							</p>
+							<?php if ( $connected && Reactions::enabled() && is_array( $last_sync ) && ! empty( $last_sync['time'] ) ) : ?>
+								<p class="description">
+									<?php
+									$checked_at = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $last_sync['time'] );
+
+									echo esc_html(
+										empty( $last_sync['error'] )
+											/* translators: %s: date and time. */
+											? sprintf( __( 'Last checked on %s.', 'wp-dev-null-sh' ), $checked_at )
+											/* translators: 1: date and time, 2: error message. */
+											: sprintf( __( 'The last check, on %1$s, failed: %2$s', 'wp-dev-null-sh' ), $checked_at, $last_sync['error'] )
+									);
+									?>
+								</p>
+							<?php endif; ?>
 						</td>
 					</tr>
 				</table>

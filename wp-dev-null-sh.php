@@ -27,7 +27,16 @@ require_once WP_DEV_NULL_SH_DIR . 'includes/class-api.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-images.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-composer.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-syndicator.php';
+require_once WP_DEV_NULL_SH_DIR . 'includes/class-reactions.php';
 require_once WP_DEV_NULL_SH_DIR . 'includes/class-settings.php';
 
 WP_Dev_Null_SH\Settings::init();
 WP_Dev_Null_SH\Syndicator::init();
+WP_Dev_Null_SH\Reactions::init();
+
+register_deactivation_hook(
+	__FILE__,
+	static function () {
+		wp_clear_scheduled_hook( WP_Dev_Null_SH\Reactions::CRON_HOOK );
+	}
+);
